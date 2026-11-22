@@ -555,6 +555,13 @@ NAME が journal ファイル名形式でない場合は nil を返す。"
 (use-package orgit
   :ensure t)
 
+;; orgのセマンティック検索を可能にする
+(use-package org-semantic
+  :ensure t
+  :config
+  (setopt org-semantic-vault-root (file-name-concat org-directory "personal"))
+  (setopt org-semantic-model "e5-small"))
+
 ;; Tableの形式をその場で変換する関数。
 (defun org-table-transform-in-place ()
   "Just like `ORG-TABLE-EXPORT', but instead of exporting to a
