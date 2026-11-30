@@ -618,6 +618,7 @@
 (require 'setup-ai)
 (require 'setup-helpful)
 (require 'agent-introspect-cli)
+(autoload 'herdr-agents "herdr-agents" nil t)
 
 ;; setup transient menu
 (require 'setup-transient)
