@@ -608,6 +608,24 @@
      (zoxide-open-with nil (lambda (file) (dired-jump other-window file)) t))
   )
 
+(use-package ghostel
+  :ensure t
+  :bind (("C-x m" . ghostel)
+         :map ghostel-semi-char-mode-map
+         ("C-k" . my/ghostel-send-C-k-and-kill))
+  :config
+  (defun my/ghostel-send-C-k-and-kill ()
+    "Save text to end of line in the kill ring, then send C-k to ghostel."
+    (interactive)
+    (kill-ring-save (point) (line-end-position))
+    (ghostel-send-key "k" "ctrl")))
+
+(use-package ghostel-project
+  :ensure nil
+  :bind (:map project-prefix-map
+         ("m" . ghostel-project)
+         ("M" . ghostel-project-list-buffers)))
+
 (when my/wsl-p 
   (use-package notmuch
     :commands notmuch-hello)
