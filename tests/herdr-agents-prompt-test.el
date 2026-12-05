@@ -40,6 +40,14 @@
       (herdr-agents-prompt--render (herdr-agents-prompt-test--agent) "Updated")
       (should (equal (herdr-agents-prompt--text) "Draft"))
       (goto-char (point-min))
+      (should (eq (get-text-property (point) 'face)
+                  'herdr-agents-prompt-metadata))
+      (should (string-match-p "C-c C-c" header-line-format))
+      (should visual-line-mode)
+      (search-forward "── Prompt")
+      (should (eq (get-text-property (1- (point)) 'face)
+                  'herdr-agents-prompt-input-heading))
+      (goto-char (point-min))
       (should-error (insert "bad") :type 'text-read-only)
       (should-error
        (herdr-agents-prompt--validate

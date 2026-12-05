@@ -8,6 +8,35 @@
 (require 'herdr-agents)
 (require 'cl-lib)
 
+(defface herdr-agents-prompt-heading
+  '((t (:inherit font-lock-keyword-face :weight bold :extend t)))
+  "Face for context section headings."
+  :group 'herdr-agents)
+
+(defface herdr-agents-prompt-metadata
+  '((t (:inherit shadow :height 0.9)))
+  "Face for destination metadata."
+  :group 'herdr-agents)
+
+(defface herdr-agents-prompt-preview
+  '((t (:inherit shadow)))
+  "Face for session previews at the normal font size."
+  :group 'herdr-agents)
+
+(defface herdr-agents-prompt-input-heading
+  '((t (:inherit font-lock-keyword-face :weight bold :extend t)))
+  "Face marking the beginning of the editable prompt."
+  :group 'herdr-agents)
+
+(defun herdr-agents-prompt--response-display (text)
+  "Return TEXT with Markdown highlighting when available."
+  (if (not (require 'markdown-mode nil t)) text
+    (with-temp-buffer
+      (insert text)
+      (delay-mode-hooks (markdown-mode))
+      (font-lock-ensure)
+      (buffer-string))))
+
 (defvar-local herdr-agents-prompt--pane nil)
 (defvar-local herdr-agents-prompt--path nil)
 (defvar-local herdr-agents-prompt--origin nil)
@@ -72,12 +101,21 @@
                   (herdr-agents-prompt--text) ""))
         (inhibit-read-only t))
     (erase-buffer)
-    (insert (format "Agent: pi   Pane: %s   Directory: %s\n\nSession preview\n%s\n\nLatest response\n%s\n\nPrompt\n"
-                    herdr-agents-prompt--pane
-                    (or (alist-get 'foreground_cwd agent)
-                        (alist-get 'cwd agent) "")
-                    preview
-                    (herdr-agents-prompt--latest herdr-agents-prompt--path)))
+    (insert (propertize
+             (format "Agent: pi   Pane: %s   Directory: %s\n\n"
+                     herdr-agents-prompt--pane
+                     (or (alist-get 'foreground_cwd agent)
+                         (alist-get 'cwd agent) ""))
+             'face 'herdr-agents-prompt-metadata)
+            (propertize "Session preview\n" 'face 'herdr-agents-prompt-heading)
+            (propertize preview 'face 'herdr-agents-prompt-preview)
+            "\n\n"
+            (propertize "Latest response\n" 'face 'herdr-agents-prompt-heading)
+            (herdr-agents-prompt--response-display
+             (herdr-agents-prompt--latest herdr-agents-prompt--path))
+            "\n\n"
+            (propertize "── Prompt ──────────────────────────────────\n"
+                        'face 'herdr-agents-prompt-input-heading))
     (add-text-properties (point-min) (point)
                          '(read-only t front-sticky (read-only) rear-nonsticky t))
     (setq herdr-agents-prompt--start (copy-marker (point)))
@@ -162,7 +200,12 @@
     map))
 
 (define-derived-mode herdr-agents-prompt-mode text-mode "Herdr Prompt"
-  "Edit a prompt.  C-c C-c sends, C-c C-k cancels, C-c C-g updates context.")
+  "Edit a prompt.  C-c C-c sends, C-c C-k cancels, C-c C-g updates context."
+  (setq-local header-line-format
+              " C-c C-c: Send   C-c C-g: Refresh context   C-c C-k: Cancel")
+  (setq-local line-spacing 0.15)
+  (setq-local word-wrap t)
+  (visual-line-mode 1))
 
 ;;;###autoload
 (defun herdr-agents-compose ()
