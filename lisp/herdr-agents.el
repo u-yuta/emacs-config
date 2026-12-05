@@ -97,9 +97,10 @@
 (defvar-local herdr-agents--process nil
   "CLI process currently running for this buffer.")
 
-(defun herdr-agents--run (arguments callback)
+(defun herdr-agents--run (arguments callback &optional failure)
   "Run Herdr with ARGUMENTS and pass parsed JSON to CALLBACK.
-Only one command runs at a time in each list buffer."
+Only one command runs at a time in each buffer.
+FAILURE, when non-nil, receives an error message."
   (when (process-live-p herdr-agents--process)
     (user-error "A Herdr command is already running"))
   (unless (executable-find "herdr")
@@ -133,8 +134,10 @@ Only one command runs at a time in each list buffer."
                                         (with-current-buffer errors
                                           (string-trim (buffer-string)))))
                              (error
-                              (message "Herdr: %s (g to refresh)"
-                                       (error-message-string err))))))
+                              (if failure
+                                  (funcall failure (error-message-string err))
+                                (message "Herdr: %s (g to refresh)"
+                                         (error-message-string err)))))))
                      (kill-buffer output)
                      (kill-buffer errors))))))
       (error
@@ -192,11 +195,14 @@ Only one command runs at a time in each list buffer."
      (list "agent" "focus" pane)
      (lambda (_data) (message "Herdr: focused %s" pane)))))
 
+(autoload 'herdr-agents-compose "herdr-agents-prompt" nil t)
+
 (defvar herdr-agents-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map tabulated-list-mode-map)
     (define-key map (kbd "g") #'herdr-agents-refresh)
     (define-key map (kbd "RET") #'herdr-agents-focus)
+    (define-key map (kbd "p") #'herdr-agents-compose)
     map)
   "Keymap for `herdr-agents-mode'.")
 
