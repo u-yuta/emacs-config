@@ -1,39 +1,70 @@
 ;;; herdr-agents-test.el --- Preview tests -*- lexical-binding: t; -*-
 
 (require 'ert)
+(require 'cl-lib)
 (require 'herdr-agents)
 
-(ert-deftest herdr-agents-test-normalize ()
-  (should (equal (herdr-agents--normalize-preview
-                  "<skill name=\"debug\" location=\"/tmp/SKILL.md\">\nbody\n</skill>\n\nInvestigate\tthe cause")
-                 "[skill:debug] Investigate the cause"))
-  (should (equal (herdr-agents--normalize-preview
-                  "<skill name=\"debug\">body</skill>")
-                 "[skill:debug]"))
-  (should (equal (herdr-agents--normalize-preview " a\n b ") "a b"))
-  (should (equal (herdr-agents--normalize-preview "<skill broken> abc")
-                 "<skill broken> abc")))
+(defun herdr-agents-test-goto (pane &optional preview)
+  "Move to PANE's entry, or its PREVIEW line."
+  (goto-char (point-min))
+  (while (and (not (eobp)) (not (equal pane (tabulated-list-get-id))))
+    (forward-line 1))
+  (should (equal pane (tabulated-list-get-id)))
+  (when preview (forward-line 1)))
 
-(ert-deftest herdr-agents-test-read-preview ()
-  (let* ((file (make-temp-file "herdr-preview"))
-         (agent `((agent . "pi")
-                  (agent_session . ((kind . "path") (value . ,file))))))
-    (unwind-protect
-        (progn
-          (with-temp-file file
-            (insert "{\"type\":\"session\"}\n"
-                    "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[]}}\n"
-                    "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"image\"}]}}\n"
-                    "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"First request\"}]}}\n"))
-          (should (equal (herdr-agents--preview agent) "First request"))
-          (with-temp-file file (insert "{\"type\":\"session\"}\n"))
-          (should (equal (herdr-agents--preview agent) "(no messages)"))
-          (with-temp-file file (insert "invalid\n"))
-          (should (equal (herdr-agents--preview agent) "(preview unavailable)")))
-      (delete-file file))
-    (should (equal (herdr-agents--preview agent) "(preview unavailable)"))
-    (should (equal (herdr-agents--preview '((agent . "other")))
-                   "(preview unavailable)"))))
+(ert-deftest herdr-agents-refresh-and-selection ()
+  (with-temp-buffer
+    (herdr-agents-mode)
+    (let ((data '((result (type . "agent_list")
+                         (agents . (((pane_id . "w1:p1") (agent . "pi")
+                                     (agent_status . "idle") (cwd . "/tmp"))
+                                    ((pane_id . "w1:p2") (agent . "codex")
+                                     (foreground_cwd . "/var"))))))))
+      (cl-letf (((symbol-function 'herdr-agents--run)
+                 (lambda (_args callback &optional _failure)
+                   (funcall callback data))))
+        (herdr-agents-refresh)
+        (should (= 2 (length tabulated-list-entries)))
+        (herdr-agents-test-goto "w1:p2" t)
+        (herdr-agents-refresh)
+        (should (equal "w1:p2" (tabulated-list-get-id)))
+        (setq tabulated-list-sort-key '("Directory" . nil))
+        (tabulated-list-print t)
+        (should (equal "w1:p2" (tabulated-list-get-id)))
+        (setq data '((result (type . "agent_list")
+                            (agents . (((pane_id . "w1:p1") (agent . "pi")))))))
+        (herdr-agents-refresh)
+        (should (equal "w1:p1" (tabulated-list-get-id)))
+        (setq data '((result (type . "agent_list") (agents))))
+        (herdr-agents-refresh)
+        (should-not tabulated-list-entries)))))
+
+(ert-deftest herdr-agents-invalid-response-retains-rows ()
+  (with-temp-buffer
+    (herdr-agents-mode)
+    (setq tabulated-list-entries '(("old" ["pi" "idle" "old" "" ""])))
+    (cl-letf (((symbol-function 'herdr-agents--run)
+               (lambda (_args callback &optional _failure) (funcall callback nil))))
+      (should-error (herdr-agents-refresh))
+      (should (equal "old" (caar tabulated-list-entries))))))
+
+(ert-deftest herdr-agents-focus-target-and-keymap ()
+  (with-temp-buffer
+    (herdr-agents-mode)
+    (should (eq (key-binding (kbd "g")) #'herdr-agents-refresh))
+    (should (eq (key-binding (kbd "RET")) #'herdr-agents-focus))
+    (should (eq (key-binding (kbd "p")) #'herdr-agents-compose))
+    (should (eq (key-binding (kbd "q")) #'quit-window))
+    (should-error (herdr-agents-focus) :type 'user-error)
+    (setq tabulated-list-entries '(("w1:p2" ["pi" "idle" "w1:p2" "" ""])))
+    (tabulated-list-print)
+    (cl-letf (((symbol-function 'herdr-agents--run)
+               (lambda (args callback &optional _failure)
+                 (should (equal args '("agent" "focus" "w1:p2")))
+                 (funcall callback nil))))
+      (dolist (preview '(nil t))
+        (herdr-agents-test-goto "w1:p2" preview)
+        (herdr-agents-focus)))))
 
 (ert-deftest herdr-agents-test-two-line-entries ()
   (with-temp-buffer
@@ -44,7 +75,7 @@
             '(("p1" ["pi" "idle" "p1" "/tmp" "title"])
               ("p2" ["pi" "working" "p2" "/tmp" "title"])))
       (tabulated-list-print)
-      (goto-char (point-min))
+      (herdr-agents-test-goto "p1")
       (should (equal (tabulated-list-get-id) "p1"))
       (forward-line 1)
       (should (equal (tabulated-list-get-id) "p1"))
@@ -57,7 +88,30 @@
         (herdr-agents-focus))
       (forward-line 1)
       (should (equal (tabulated-list-get-id) "p2"))
-      (should (= (count-lines (point-min) (point-max)) 4)))))
+      (should (= (count-lines (point-min) (point-max)) 5)))))
+
+(ert-deftest herdr-agents-test-key-guide ()
+  (with-temp-buffer
+    (herdr-agents-mode)
+    (should (string-match-p "p: Compose prompt" (eval (cadr header-line-format) t)))
+    (use-local-map (copy-keymap (current-local-map)))
+    (local-unset-key (kbd "p"))
+    (local-set-key (kbd "C-c p") #'herdr-agents-compose)
+    (should (string-match-p "C-c p: Compose prompt"
+                            (eval (cadr header-line-format) t)))))
+
+(ert-deftest herdr-agents-test-wide-preview ()
+  (with-temp-buffer
+    (herdr-agents-mode)
+    (let ((herdr-agents-preview-width 11))
+      (puthash "p1" (make-string 20 #x754c) herdr-agents--previews)
+      (setq tabulated-list-entries '(("p1" ["pi" "idle" "p1" "" ""])))
+      (tabulated-list-print)
+      (herdr-agents-test-goto "p1" t)
+      (let ((preview (buffer-substring-no-properties
+                      (line-beginning-position) (line-end-position))))
+        (should (<= (string-width preview) herdr-agents-preview-width))
+        (should (string-suffix-p "…" preview))))))
 
 (provide 'herdr-agents-test)
 ;;; herdr-agents-test.el ends here

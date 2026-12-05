@@ -2,13 +2,14 @@
 
 ;;; Commentary:
 ;; M-x herdr-agents displays the agents in the CLI's default connection.
-;; Press g to refresh, RET to focus an agent in Herdr, and q to quit.
+;; Press g to refresh, RET to focus, p to compose a prompt, and q to quit.
 
 ;;; Code:
 
 (require 'json)
 (require 'subr-x)
 (require 'tabulated-list)
+(require 'herdr-agents-session)
 
 (defgroup herdr-agents nil
   "List agents running in Herdr."
@@ -21,51 +22,6 @@
 
 (defvar-local herdr-agents--previews nil
   "Preview text indexed by pane ID.")
-
-(defun herdr-agents--normalize-preview (text)
-  "Replace a leading skill block in TEXT and normalize whitespace."
-  (when (string-match
-         "\\`<skill name=\"\\([^\"]+\\)\"[^>]*>\\(?:.\\|\n\\)*?</skill>"
-         text)
-    (setq text (concat "[skill:" (match-string 1 text) "]"
-                       (substring text (match-end 0)))))
-  (string-trim (replace-regexp-in-string "[[:space:][:cntrl:]]+" " " text)))
-
-(defun herdr-agents--preview (agent)
-  "Read the first user message for AGENT, returning a safe fallback."
-  (condition-case nil
-      (let* ((session (alist-get 'agent_session agent))
-             (path (alist-get 'value session)))
-        (if (not (and (equal (alist-get 'agent agent) "pi")
-                      (equal (alist-get 'kind session) "path")
-                      (stringp path) (file-name-absolute-p path)))
-            "(preview unavailable)"
-          (with-temp-buffer
-            (insert-file-contents path)
-            (goto-char (point-min))
-            (catch 'preview
-              (while (not (eobp))
-                (let* ((entry (json-parse-string
-                               (buffer-substring-no-properties
-                                (line-beginning-position) (line-end-position))
-                               :object-type 'alist :array-type 'list
-                               :null-object nil :false-object nil))
-                       (message (alist-get 'message entry)))
-                  (when (and (equal (alist-get 'type entry) "message")
-                             (equal (alist-get 'role message) "user"))
-                    (let* ((content (alist-get 'content message))
-                           (text (if (stringp content) content
-                                   (mapconcat
-                                    (lambda (block)
-                                      (if (equal (alist-get 'type block) "text")
-                                          (or (alist-get 'text block) "") ""))
-                                    content " "))))
-                      (unless (string-empty-p (string-trim text))
-                        (throw 'preview
-                               (herdr-agents--normalize-preview text))))))
-                (forward-line 1))
-              "(no messages)"))))
-    (error "(preview unavailable)")))
 
 (defun herdr-agents--resize ()
   "Redraw previews to fit the displaying window."
@@ -95,19 +51,21 @@
      `(tabulated-list-id ,id tabulated-list-entry ,cols face shadow))))
 
 (defvar-local herdr-agents--process nil
-  "CLI process currently running for this buffer.")
+  "CLI process awaiting completion handling in this buffer.
+Keep it until its sentinel runs, even if the process has already exited.")
 
 (defun herdr-agents--run (arguments callback &optional failure)
-  "Run Herdr with ARGUMENTS and pass parsed JSON to CALLBACK.
-Only one command runs at a time in each buffer.
-FAILURE, when non-nil, receives an error message."
-  (when (process-live-p herdr-agents--process)
+  "Run Herdr with ARGUMENTS in the current buffer.
+Call CALLBACK with parsed JSON, or FAILURE with a command error message.
+Startup and asynchronous failures follow the same path.  Errors raised by
+CALLBACK are reported separately: they do not mean the command failed.
+Only one command runs at a time in each buffer."
+  (when herdr-agents--process
     (user-error "A Herdr command is already running"))
-  (unless (executable-find "herdr")
-    (user-error "Cannot find herdr in exec-path"))
   (let ((owner (current-buffer))
         (output (generate-new-buffer " *herdr-agents-output*"))
-        (errors (generate-new-buffer " *herdr-agents-errors*")))
+        (errors (generate-new-buffer " *herdr-agents-errors*"))
+        (failure (or failure (lambda (reason) (message "Herdr: %s" reason)))))
     (condition-case err
         (setq herdr-agents--process
               (make-process
@@ -117,33 +75,37 @@ FAILURE, when non-nil, receives an error message."
                (lambda (process _event)
                  (when (memq (process-status process) '(exit signal))
                    (unwind-protect
-                       (when (buffer-live-p owner)
+                       (when (and (buffer-live-p owner)
+                                  (eq process (buffer-local-value
+                                               'herdr-agents--process owner)))
                          (with-current-buffer owner
                            (setq herdr-agents--process nil)
-                           (condition-case err
-                               (if (zerop (process-exit-status process))
-                                   (let ((data (with-current-buffer output
-                                                 (goto-char (point-min))
-                                                 (json-parse-buffer
-                                                  :object-type 'alist
-                                                  :array-type 'list
-                                                  :null-object nil
-                                                  :false-object nil))))
-                                     (funcall callback data))
-                                 (error "%s"
-                                        (with-current-buffer errors
-                                          (string-trim (buffer-string)))))
-                             (error
-                              (if failure
-                                  (funcall failure (error-message-string err))
-                                (message "Herdr: %s (g to refresh)"
-                                         (error-message-string err)))))))
+                           (let (data reason)
+                             (condition-case err
+                                 (if (zerop (process-exit-status process))
+                                     (setq data
+                                           (with-current-buffer output
+                                             (goto-char (point-min))
+                                             (json-parse-buffer
+                                              :object-type 'alist :array-type 'list
+                                              :null-object nil :false-object nil)))
+                                   (error "%s"
+                                          (with-current-buffer errors
+                                            (string-trim (buffer-string)))))
+                               (error (setq reason (error-message-string err))))
+                             (if reason
+                                 (funcall failure reason)
+                               (condition-case err
+                                   (funcall callback data)
+                                 (error
+                                  (message "Herdr: command succeeded; result handling failed: %s"
+                                           (error-message-string err))))))))
                      (kill-buffer output)
                      (kill-buffer errors))))))
       (error
        (kill-buffer output)
        (kill-buffer errors)
-       (signal (car err) (cdr err))))))
+       (funcall failure (error-message-string err))))))
 
 (defun herdr-agents-refresh ()
   "Refresh the agent list, retaining existing rows if the request fails."
@@ -152,7 +114,6 @@ FAILURE, when non-nil, receives an error message."
    '("agent" "list")
    (lambda (data)
      (let* ((result (alist-get 'result data))
-            (selected (tabulated-list-get-id))
             (previews (make-hash-table :test #'equal))
             (entries
              (progn
@@ -166,7 +127,7 @@ FAILURE, when non-nil, receives an error message."
                                        (alist-get 'cwd agent) "")))
                     (unless (stringp pane)
                       (error "Missing pane ID"))
-                    (puthash pane (herdr-agents--preview agent) previews)
+                    (puthash pane (herdr-agents-session-preview agent) previews)
                     (list pane
                           (vector (or (alist-get 'agent agent) "")
                                   (or (alist-get 'agent_status agent) "unknown")
@@ -178,12 +139,9 @@ FAILURE, when non-nil, receives an error message."
        (setq tabulated-list-entries entries
              herdr-agents--previews previews)
        (tabulated-list-print t)
-       (when selected
+       (when (and entries (not (tabulated-list-get-id)))
          (goto-char (point-min))
-         (while (and (not (eobp))
-                     (not (equal selected (tabulated-list-get-id))))
-           (forward-line 1))
-         (when (eobp) (goto-char (point-min))))
+         (forward-line 1))
        (message "Herdr: %d agents" (length entries))))))
 
 (defun herdr-agents-focus ()
@@ -217,7 +175,12 @@ FAILURE, when non-nil, receives an error message."
   (setq herdr-agents--previews (make-hash-table :test #'equal))
   (setq-local revert-buffer-function
               (lambda (&rest _) (herdr-agents-refresh)))
-  (tabulated-list-init-header))
+  (setq-local tabulated-list-use-header-line nil)
+  (tabulated-list-init-header)
+  (setq-local header-line-format
+              '(:eval
+                (substitute-command-keys
+                 " \\[herdr-agents-focus]: Focus   \\[herdr-agents-compose]: Compose prompt   \\[herdr-agents-refresh]: Refresh   \\[quit-window]: Quit"))))
 
 ;;;###autoload
 (defun herdr-agents ()
