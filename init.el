@@ -120,6 +120,9 @@
 ;; 行番号表示
 (add-hook 'prog-mode-hook 'display-line-numbers-mode)
 
+;; 折り返し継続行のインデントを整える
+(global-visual-wrap-prefix-mode 1)
+
 ;; 外観設定
 (require 'setup-appearance)
 
