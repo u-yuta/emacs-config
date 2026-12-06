@@ -392,6 +392,19 @@
   :mode ("\\.md\\'" . markdown-ts-mode)
   :defer t)
 
+;; markdown-ts-appear での数式表示にMathJaxを使う
+(use-package mathjax
+  :ensure t)
+
+;; markdown-ts-modeでの数式やmermaidのレンダリング
+(use-package markdown-ts-appear
+  :ensure t
+  :hook (markdown-ts-mode . markdown-ts-appear-mode)
+  :custom
+  (markdown-ts-appear-enable-math-preview t)
+  (markdown-ts-appear-math-renderer 'mathjax)
+  (markdown-ts-appear-heading-bullets '("#" "##" "###" "####" "#####" "######")))
+
 ;; markdown-mode
 (use-package markdown-mode
   :ensure t
