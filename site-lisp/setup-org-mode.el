@@ -487,8 +487,7 @@ NAME が journal ファイル名形式でない場合は nil を返す。"
   :ensure t
   :commands (org-bullets-mode)
   :init (add-hook 'org-mode-hook (lambda () (org-bullets-mode 1)))
-  (setopt org-bullets-bullet-list '("◉" "●" "◆" "►" "▸" "•"))
-  )
+  (setopt org-bullets-bullet-list '("◉" "▪" "►" "▸" "◦")))
 
 ;; org-bookmark-heading
 ;; Use the standard Emacs bookmark commands, C-x r m
