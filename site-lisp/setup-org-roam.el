@@ -105,7 +105,7 @@
   ;; org-roam dailies template
   (setopt org-roam-dailies-directory my/journal-directory)
   (setopt my/org-roam-dailies-capture-template-head
-          "#+title: %<%Y-%m-%d %A>\n#+filetags: :journal:\n\n* 予定\n\n* やること\n\n* メモ\n\n* 発生したタスク\n\n* サマリー\n\n")
+          "#+title: %<%Y-%m-%d %A>\n#+filetags: :journal:\n\n* メモ\n\n* 発生したタスク\n\n* サマリー\n\n")
   (setopt org-roam-dailies-capture-templates
           `(("j" "journal" entry "* %?"
              :target (file+head "%<%Y/journal-%Y%m%d>.org"
