@@ -25,7 +25,7 @@
          ("C-c l" . org-store-link)
          ("C-c a" . org-agenda)
          ("C-c C-x C-j" . org-clock-goto)
-         ("C-c j f" . my/journal-find-from-today-back-month)
+         ("C-c j f" . my/journal-find-from-today-back-year)
          :map org-mode-map
          ("C-c ." . org-time-stamp-inactive)
          ("C-c !" . org-time-stamp)
@@ -227,18 +227,11 @@ NAME が journal ファイル名形式でない場合は nil を返す。"
            :state (my/journal-preview-state))
         (quit nil))))
 
-  (defun my/journal-find-from-today-back-week ()
-    "直近7日前までの既存journalファイルから選択し、開く。
+  (defun my/journal-find-from-today-back-year ()
+    "直近365日前までの既存journalファイルから選択し、開く。
   キャンセル時は何もしない。"
     (interactive)
-    (when-let* ((file (my/journal-select-from-today-back 7)))
-      (find-file file)))
-
-  (defun my/journal-find-from-today-back-month ()
-    "直近30日前までの既存journalファイルから選択し、開く。
-  キャンセル時は何もしない。"
-    (interactive)
-    (when-let* ((file (my/journal-select-from-today-back 30)))
+    (when-let* ((file (my/journal-select-from-today-back 365)))
       (find-file file)))
 
   (defun my/org-files-list-except-journal ()
