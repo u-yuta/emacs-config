@@ -393,7 +393,9 @@
 (use-package markdown-ts-mode
   :ensure nil
   :mode ("\\.md\\'" . markdown-ts-mode)
-  :defer t)
+  :defer t
+  :config
+  (setopt markdown-ts-image-max-width 800))
 
 ;; markdown-ts-appear での数式表示にMathJaxを使う
 (use-package mathjax
