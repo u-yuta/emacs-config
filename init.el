@@ -478,6 +478,15 @@
 ;; その他の設定
 ;; ============================================
 
+(use-package csv-mode
+  :ensure t
+  :hook ((csv-mode . csv-guess-set-separator)
+         (csv-mode . csv-align-mode))
+  :config
+  (setopt csv-separators '("," ";" "\t"))
+  (setopt csv-field-quotes '("\""))
+  (setopt csv-comment-start "#"))
+
 ;; FFAP設定
 (ffap-bindings)
 
