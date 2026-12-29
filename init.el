@@ -36,6 +36,17 @@
 ;; 自動リバート
 (global-auto-revert-mode 1)
 
+(defun my-image-auto-revert-setup ()
+  "Use polling instead of file notifications to auto-revert images."
+  ;; 画像では、ファイル変更通知による自動リバート中に
+  ;; 「changed on disk; really edit the buffer?」の確認が出る場合がある。
+  ;; 変更通知を使わず定期チェックに切り替えることで、この確認を回避する。
+  (auto-revert-mode -1)
+  (setq-local auto-revert-use-notify nil)
+  (auto-revert-mode 1))
+
+(add-hook 'image-mode-hook #'my-image-auto-revert-setup)
+
 ;; ファイル/バッファ操作
 (setopt confirm-kill-emacs 'yes-or-no-p)
 (setopt set-mark-command-repeat-pop t)
