@@ -49,7 +49,8 @@ If no file is at point, open the Dired directory instead."
                        (shell-command-to-string
                         (format "wslpath -w %s" (shell-quote-argument target))))))
         (message "Opening on Windows: %s..." target)
-        ;; プレフィックス付きなら選択し、それ以外はWindows側の関連付けで開く。
+        ;; prefix付きならExplorerで親ディレクトリを開いてファイルを選択状態にする。
+        ;; prefix付きでなければWindows側の関連付けで開く。
         (call-process "explorer.exe" nil 0 nil
                       (if (and arg path)
                           (concat "/select," winpath)
