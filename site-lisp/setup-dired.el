@@ -39,17 +39,21 @@
     (setf dired-kill-when-opening-new-dired-buffer t)
     
     (defun dired-open-file-on-windows (arg)
-      "Open file (or its parent directory with prefix) on Windows.
-With prefix ARG (C-u), open the parent directory instead."
+      "Open file on Windows, or select it in Explorer with prefix ARG.
+With prefix ARG (C-u), open the parent directory and select the file.
+If no file is at point, open the Dired directory instead."
       (interactive "P")
-      (let* ((path   (dired-get-filename))
-             (target (expand-file-name (if arg (file-name-directory path) path)))
+      (let* ((path (dired-get-filename nil arg))
+             (target (expand-file-name (or path default-directory)))
              (winpath (string-trim
                        (shell-command-to-string
                         (format "wslpath -w %s" (shell-quote-argument target))))))
         (message "Opening on Windows: %s..." target)
-        ;; Windows 側の関連付けで開く
-        (call-process "explorer.exe" nil 0 nil winpath)
+        ;; プレフィックス付きなら選択し、それ以外はWindows側の関連付けで開く。
+        (call-process "explorer.exe" nil 0 nil
+                      (if (and arg path)
+                          (concat "/select," winpath)
+                        winpath))
         (message "Opened on Windows: %s." target)))
 
     )
